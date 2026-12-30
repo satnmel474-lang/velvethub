@@ -200,9 +200,11 @@ end)
 local camera = workspace.CurrentCamera
 local scale = create("UIScale", {}, Main)
 local baseScale = 1
+local sizeStep = if game:GetService("UserInputService").TouchEnabled then 2 else 1
+local SIZES = { 1, 0.75, 0.55 }
 local function fitToScreen()
 	local size = camera.ViewportSize
-	baseScale = math.clamp(math.min((size.X - 12) / 730, (size.Y - 12) / 390), 0.35, 0.9)
+	baseScale = math.clamp(math.min((size.X - 12) / 730, (size.Y - 12) / 390), 0.35, 0.9) * SIZES[sizeStep]
 	scale.Scale = baseScale
 end
 fitToScreen()
@@ -238,29 +240,40 @@ local function accent(object)
 end
 
 -- the gradient sits on a holder because a UIGradient on a TextButton would tint its text
+-- a chevron drawn large and scaled down, which keeps its edges smooth
+local function arrow(parent, x, y)
+	local holder = create("Frame", { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1 }, parent)
+	create("UIScale", { Scale = 0.25 }, holder)
+	for _, stroke in { { 24, 16, 45 }, { 24, 32, -45 } } do
+		local line = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(stroke[1], stroke[2]),
+			Size = UDim2.fromOffset(26, 8), Rotation = stroke[3], BackgroundColor3 = COLORS.Pink, BorderSizePixel = 0,
+		}, holder)
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }, line)
+	end
+end
+
 local function gradientButton(parent, text, x, y, width, height)
-	local holder = box(parent, x, y, width, height, COLORS.White)
-	round(holder, 12)
-	accent(holder)
-	local object = button(holder, text, 0, 0, width, height, COLORS.White)
-	object.BackgroundTransparency = 1
-	object.TextSize = 15
-	local press = create("UIScale", {}, holder)
+	local holder = create("Frame", {
+		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(width, height),
+		BackgroundColor3 = COLORS.White, BorderSizePixel = 0,
+	}, parent)
+	create("UICorner", { CornerRadius = UDim.new(0, 14) }, holder)
+	create("UIStroke", { Color = COLORS.Blush, Thickness = 1 }, holder)
+	create("UIGradient", {
+		Color = ColorSequence.new(Color3.fromRGB(50, 40, 68), Color3.fromRGB(29, 25, 40)), Rotation = 90,
+	}, holder)
+	local object = create("TextButton", {
+		Size = UDim2.new(1, -26, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
+		Text = text, TextColor3 = COLORS.Text, TextSize = 13, Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	}, holder)
+	arrow(holder, width - 22, (height - 12) / 2)
 	connect(object.MouseButton1Down, function()
-		tween(press, { Scale = 0.97 })
+		holder.BackgroundColor3 = COLORS.Blush
 	end)
 	connect(object.InputEnded, function()
-		tween(press, { Scale = 1 })
-	end)
-	local shimmer = holder:FindFirstChildOfClass("UIGradient")
-	connect(RunService.RenderStepped, function()
-		shimmer.Offset = Vector2.new(0.25 * math.sin(os.clock() * 1.5), 0)
-	end)
-	connect(object.MouseEnter, function()
-		tween(holder, { BackgroundTransparency = 0.18 })
-	end)
-	connect(object.MouseLeave, function()
-		tween(holder, { BackgroundTransparency = 0 })
+		holder.BackgroundColor3 = COLORS.White
 	end)
 	return object
 end
@@ -290,6 +303,19 @@ local PageTitle = label(Header, "Finder", 186, 18, 240, 24, 18)
 local Close = button(Header, "–", 592, 14, 32, 32, COLORS.Surface)
 Close.TextColor3 = COLORS.Text
 round(Close, 16)
+local Resize = button(Header, "100%", 544, 14, 42, 32, COLORS.Surface)
+Resize.TextSize = 10
+Resize.TextColor3 = COLORS.Text
+round(Resize, 16)
+local function showSize()
+	Resize.Text = math.floor(SIZES[sizeStep] * 100) .. "%"
+end
+showSize()
+connect(Resize.MouseButton1Click, function()
+	sizeStep = sizeStep % #SIZES + 1
+	showSize()
+	fitToScreen()
+end)
 
 local Rail = create("ScrollingFrame", {
 	Position = UDim2.fromOffset(0, 70),
@@ -720,7 +746,7 @@ function naming.Weld(accessory, character)
 		end
 	end
 end
-do
+;(function()
 	local nameCard = card(NameScroller, 0, 0, 438, 64)
 	label(nameCard, "Your name (only you see it)", 12, 6, 300, 18, 12)
 	local input = create("TextBox", {
@@ -815,9 +841,9 @@ do
 			refreshPalette()
 		end)
 	end
-end
+end)()
 
-do
+;(function()
 	local page = addPage("Terminal", 4)
 	local toggle = heading(page, "Vote terminal", "Who voted for who, newest round first")
 	local screen = card(page, 0, 106, 438, 100)
@@ -886,6 +912,8 @@ do
 	local usernameToggle = setting(0, 212, "Show usernames")
 	local previousToggle = setting(225, 212, "Previous rounds")
 	local popoutToggle = setting(0, 253, "Separate terminal")
+	local teamerLines, checking
+	local reveal = gradientButton(page, "Reveal teamers", 225, 253, 213, 36)
 
 	-- a draggable window that stays open while the hub is hidden
 	local function terminalWindow(title, offsetY, onClose)
@@ -1000,6 +1028,10 @@ do
 	end
 
 	local function render()
+		if teamerLines then
+			print_(teamerLines)
+			return
+		end
 		if not showVotes then
 			print_({ "> votes hidden" })
 			return
@@ -1091,6 +1123,28 @@ do
 		scroller.CanvasPosition = Vector2.zero
 		render()
 	end)
+	connect(reveal.MouseButton1Click, function()
+		if checking then return end
+		if teamerLines then
+			teamerLines = nil
+			reveal.Text = "Reveal teamers"
+			render()
+			return
+		end
+		if not naming.Teamers then
+			print_({ "> teamer check is not loaded yet" })
+			return
+		end
+		checking = true
+		reveal.Text = "Checking..."
+		local ok, title, content = pcall(naming.Teamers.check, function(progress)
+			print_({ "> " .. progress })
+		end)
+		checking = false
+		teamerLines = string.split(if ok then title .. "\n" .. content else "> check failed: " .. tostring(title), "\n")
+		reveal.Text = "Back to votes"
+		render()
+	end)
 	connect(popoutToggle.MouseButton1Click, function()
 		showPopout(not popoutOpen)
 		render()
@@ -1105,14 +1159,14 @@ do
 			task.wait(1)
 		end
 	end)
-end
+end)()
 
 local restoreSkin
 local dropSkinLook, dropCustomLook
 
 -- client-side skin changer: only your own screen shows it
 -- paths from the ScanSkins recording: AccessProducts.Characters.<name>.Skins.<skin>.{Face, Clothes}
-do
+;(function()
 	local page = addPage("Skins", 5)
 	local search = create("TextBox", {
 		Size = UDim2.fromOffset(438, 28),
@@ -1829,10 +1883,10 @@ do
 		end)
 		ScreenGui.Destroying:Once(stop)
 	end
-end
+end)()
 
 -- character customizer: preview on the left, wardrobe on the right; only your screen shows changes
-do
+;(function()
 	local page = addPage("Customizer", 6)
 	local AvatarEditor = game:GetService("AvatarEditorService")
 	local CATEGORIES = { "Accessories", "Hair", "Face", "Pants", "Shirts", "Body", "Head shape", "Skin color" }
@@ -2681,10 +2735,10 @@ do
 		if alive then apply() end
 	end)
 	ScreenGui.Destroying:Once(restore)
-end
+end)()
 
 -- assumption: the game sorts players with Roblox Teams; unconfirmed for this game
-do
+;(function()
 	local PALETTE = {
 		Color3.fromRGB(255, 80, 80), Color3.fromRGB(255, 160, 60), Color3.fromRGB(255, 225, 70),
 		Color3.fromRGB(80, 220, 110), Color3.fromRGB(70, 200, 255), Color3.fromRGB(90, 120, 255),
@@ -2747,7 +2801,7 @@ do
 	connect(teamService.ChildAdded, listTeams)
 	connect(teamService.ChildRemoved, listTeams)
 	listTeams()
-end
+end)()
 
 local Status = centered(label(Main, "Getting ready...", 186, 360, 438, 18, 11, COLORS.Muted))
 Status.TextTruncate = Enum.TextTruncate.AtEnd
@@ -2846,7 +2900,7 @@ local function getStatueMeshSet(model)
 end
 
 -- finds players whose character carries one of the STATUE_MESH_IDS meshes
-do
+;(function()
 	local IDLE = "Find player with statue"
 	local toggle, caption = switchCard(FinderPage, IDLE, 0, 252, 438, 36)
 	local tracking, run = false, 0
@@ -2944,7 +2998,7 @@ do
 		tracking = false
 		clear()
 	end)
-end
+end)()
 
 local function findStatueReference()
 	local mainButtons = PlayerGui:FindFirstChild("MainButtons")
@@ -3180,6 +3234,7 @@ local function updateFlight()
 	if direction.Magnitude == 0 then
 		direction = humanoid.MoveDirection
 	end
+	direction += Vector3.yAxis * (naming.Lift or 0)
 	humanoid.PlatformStand = true
 	flight.Velocity.VectorVelocity = if direction.Magnitude > 0 then direction.Unit * flySpeed else Vector3.zero
 	flight.Orientation.CFrame = view.Rotation
@@ -3564,10 +3619,30 @@ connect(SafeNoclipToggle.MouseButton1Click, function()
 	setNoclipMode(if noclipMode == "safe" then nil else "safe")
 end)
 
+local liftButtons = {}
+if UserInputService.TouchEnabled then
+	for index, entry in { { "UP", 1 }, { "DOWN", -1 } } do
+		local object = button(ScreenGui, entry[1], 0, 0, 64, 44, COLORS.Violet)
+		object.AnchorPoint = Vector2.new(1, 0.5)
+		object.Position = UDim2.new(1, -16, 0.35, (index - 1) * 52)
+		object.Visible = false
+		table.insert(liftButtons, object)
+		connect(object.InputBegan, function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then naming.Lift = entry[2] end
+		end)
+		connect(object.InputEnded, function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then naming.Lift = 0 end
+		end)
+	end
+end
 connect(FlyToggle.MouseButton1Click, function()
 	flying = not flying
 	paintToggle(FlyToggle, flying)
 	if not flying then stopFlight() end
+naming.Lift = 0
+for _, object in liftButtons do
+	object.Visible = flying
+end
 end)
 
 connect(RainbowToggle.MouseButton1Click, function()
@@ -3596,7 +3671,7 @@ local function setHidden(hidden)
 end
 
 -- item adjuster: Blender-style gizmos on a copy of your character; only your screen shows the result
-do
+;(function()
 	local RED, BLUE, GREEN = Color3.fromRGB(235, 55, 80), Color3.fromRGB(45, 135, 230), Color3.fromRGB(130, 200, 20)
 	-- blue is up, as in the reference picture (Roblox up is Y)
 	local AXES = {
@@ -4200,6 +4275,32 @@ do
 			syncAnchor()
 		end)
 
+		local finger, fingerAt, pinchFrom
+		listen(UserInputService.InputBegan, function(input, processed)
+			if not processed and not finger and input.UserInputType == Enum.UserInputType.Touch then
+				finger, fingerAt = input, input.Position
+			end
+		end)
+		listen(UserInputService.InputChanged, function(input)
+			if input ~= finger then return end
+			local delta = input.Position - fingerAt
+			fingerAt = input.Position
+			-- not while the finger is on a gizmo or a floor arrow
+			if dragging or turning ~= 0 or pinchFrom then return end
+			state.Yaw -= delta.X * 0.01
+			state.Pitch = math.clamp(state.Pitch - delta.Y * 0.01, 0.02, 1.3)
+		end)
+		listen(UserInputService.InputEnded, function(input)
+			if input == finger then finger = nil end
+		end)
+		listen(UserInputService.TouchPinch, function(_, scale_, _, phase, processed)
+			if phase == Enum.UserInputState.End or phase == Enum.UserInputState.Cancel then
+				pinchFrom = nil
+			elseif not processed then
+				pinchFrom = pinchFrom or state.Distance * scale_
+				state.Distance = math.clamp(pinchFrom / math.max(scale_, 0.05), 3, 25)
+			end
+		end)
 		local lastMouse
 		listen(UserInputService.InputBegan, function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton2 then lastMouse = input.Position end
@@ -4309,6 +4410,32 @@ do
 			for piece in scenery(session.keep, STUDIO.Y - 3, 3.4) do
 				piece:Destroy() -- turn arrows belong to the item studio only
 			end
+			local finger, fingerAt, pinchFrom
+			session.listen(UserInputService.InputBegan, function(input, processed)
+				if not processed and not finger and input.UserInputType == Enum.UserInputType.Touch then
+					finger, fingerAt = input, input.Position
+				end
+			end)
+			session.listen(UserInputService.InputChanged, function(input)
+				if input ~= finger then return end
+				local delta = input.Position - fingerAt
+				fingerAt = input.Position
+				-- a finger that is posing a limb must not turn the camera too
+				if session.Dragging or pinchFrom then return end
+				session.Yaw -= delta.X * 0.01
+				session.Pitch = math.clamp(session.Pitch - delta.Y * 0.01, 0.02, 1.3)
+			end)
+			session.listen(UserInputService.InputEnded, function(input)
+				if input == finger then finger = nil end
+			end)
+			session.listen(UserInputService.TouchPinch, function(_, scale_, _, phase, processed)
+				if phase == Enum.UserInputState.End or phase == Enum.UserInputState.Cancel then
+					pinchFrom = nil
+				elseif not processed then
+					pinchFrom = pinchFrom or session.Distance * scale_
+					session.Distance = math.clamp(pinchFrom / math.max(scale_, 0.05), 5, 25)
+				end
+			end)
 			local lastMouse
 			session.listen(UserInputService.InputBegan, function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton2 then lastMouse = input.Position end
@@ -5391,6 +5518,7 @@ do
 				local parts = table.clone(extra)
 				parts[selected] = true
 				dragging = { Key = key, Parts = {} }
+				session.Dragging = true
 				for name in parts do
 					local joint = joints[name]
 					if not joint then continue end
@@ -5577,6 +5705,7 @@ do
 				if not isPress(input) then return end
 				if scrubbing or dragging or held then
 					scrubbing, dragging, held = false, nil, nil
+					session.Dragging = false
 					pose()
 					refresh()
 				end
@@ -6149,7 +6278,7 @@ do
 			applyAnimations()
 		end)
 	end
-end
+end)()
 
 connect(Close.MouseButton1Click, function()
 	setHidden(true)
@@ -6221,6 +6350,7 @@ local proMenu = (function()
 	end
 
 	local function view(list, skip)
+		orders[list] = orders[list] or 0
 		local tab = {}
 		local function place(object)
 			orders[list] += 1
@@ -6243,7 +6373,10 @@ local proMenu = (function()
 
 		function tab:CreateButton(settings)
 			if skip[settings.Name] then return dummy(settings) end
-			local object = place(button(list, settings.Name, 0, 0, WIDTH, 32, COLORS.Blush))
+			local holder = row(38)
+			label(holder, settings.Name, 12, 9, 370, 20, 13)
+			arrow(holder, 402, 13)
+			local object = create("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 }, holder)
 			connect(object.MouseButton1Click, function()
 				run(settings.Name, settings.Callback)
 			end)
@@ -6437,7 +6570,7 @@ local proMenu = (function()
 	end
 
 	function menu.View(name, skip)
-		return view(lists[name], skip or {})
+		return view((lists[name] or create("ScrollingFrame", {})), skip or {})
 	end
 
 	function menu:CreateWindow()
@@ -6482,13 +6615,13 @@ local proMenu = (function()
 	return menu
 end)()
 
-for index, name in { "Autoplay", "Challenges", "Auto Farm", "Votes", "Emotes", "Fun", "Extras" } do
+for index, name in { "Challenges", "Emotes", "Fun" } do
 	proMenu.AddPage(name, index + 6)
 end
 
 -- proximity prompts, moved here from the old Auto win page
-do
-	local tab = proMenu.View("Auto Farm")
+;(function()
+	local tab = proMenu.View("Challenges")
 	local prompts, lastFired = {}, {}
 	local on, run, word = false, 0, ""
 	local state
@@ -6548,12 +6681,10 @@ do
 	tab:CreateInput({ Name = "Only prompts with word", CurrentValue = "", PlaceholderText = "Empty = all",
 		Callback = function(text) word = string.lower(text) end })
 	state = tab:CreateParagraph({ Title = "Prompts", Content = "Off" })
-	tab:CreateParagraph({ Title = "Server hopping",
-		Content = "Save this script as VelvetHub.lua in your executor's workspace folder, or the farm cannot restart it" })
 	ScreenGui.Destroying:Once(function()
 		on = false
 	end)
-end
+end)()
 
 
 -- autoplay, challenges, farming, votes, emotes and extras from AliTRD by ali00kid, used with his permission
@@ -11679,7 +11810,7 @@ end
 
 -- Plays obbies the way they were recorded, on foot.
 local autoplay = {
-	enabled = false, run_id = 0, is_playing = false,
+	enabled = false, run_id = 0, is_playing = false, is_waiting = false,
 	-- What comes after the run, by the title of the recording.
 	on_arrival = {} :: { [string]: (() -> boolean) -> () },
 	on_status = function(_: string, _: string) end,
@@ -11897,7 +12028,7 @@ do
 			path = "g0 0 0 0;g11 -35 0 -8;g10 -32 0 -6;g10 -31 0 -6;g10 -33 0 -5;g10 -32 -1 -5;g10 -31 -12 -5;g10 -34 0 -7;g12 -37 1 -6;g11 -36 0 -4;g10 -32 -1 -3;g11 -34 0 -4;g11 -36 1 0;g10 -32 -1 6;g10 -31 0 3;g12 -38 0 2;g10 -31 1 5;g11 -36 0 12;g12 -30 -1 22;g10 -25 1 20;g10 -23 -1 22;j7 -10 0 13;a5 -12 64 18;a10 -17 63 27;a10 -16 24 27;a10 -11 -16 30;g11 -2 -68 37;g10 5 -12 32;j7 5 0 15;a5 7 63 20;a10 10 61 31;a10 10 22 30;a12 16 -24 34;a10 13 -63 29;a10 11 -102 30;g10 8 -51 27;g12 9 13 29;j3 1 2 4;a8 5 88 30;a10 1 48 32;a12 1 6 37;a11 -3 -44 36;g11 -4 -71 32;g10 -6 -6 32;g10 -17 1 28;j9 -21 0 15;a2 -9 34 5;a10 -29 74 13;a10 -32 36 9;a10 -30 -5 8;a12 -35 -54 13;g10 -30 -79 11;g10 -31 6 9;g12 -36 0 6;g11 -39 -4 1;j7 -12 -6 0;a4 -12 53 0;a11 -35 72 3;a10 -33 25 5;a12 -37 -21 6;a11 -34 -72 11;g12 -36 -59 16;g11 -33 -11 15;j4 -6 1 2;a7 -24 77 11;a10 -28 57 15;a11 -31 16 22;a12 -29 -37 22;g12 -30 -91 23;g11 -34 -10 19;g10 -31 1 8;g10 -33 0 -1;g12 -32 13 -15;j0 3 -14 2;a10 -29 99 -23;a12 -28 44 -22;a10 -30 -3 -15;a11 -33 -55 -18;g10 -26 -89 -18;g10 -22 4 -25;g12 -12 1 -35;j8 2 -1 -21;a4 2 49 -16;a10 1 68 -32;a11 -1 30 -37;g12 0 -11 -37;g10 5 -12 -32;g12 6 -16 -31;j6 1 -6 -13;a4 0 49 -14;a11 -2 75 -37;a10 -1 22 -32;a12 2 -23 -37;a12 2 -78 -37;g11 0 -46 -38;j0 0 -18 5;a10 0 99 -37;a12 -3 44 -38;a10 -3 -4 -31;a12 -5 -54 -37;a11 -5 -108 -37;g11 -4 -62 -33;g11 -3 2 -38;j3 0 0 -5;a9 0 88 -32;a11 1 52 -37;a12 0 -1 -38;a12 2 -54 -37;g10 4 -89 -31;g11 6 4 -39;g12 10 0 -35;g12 19 1 -34;g10 19 16 -26;j0 -3 -17 4;a11 25 108 -34;a12 22 38 -32;a12 18 -17 -31;g10 18 -46 -27;g12 24 -1 -29;g10 24 11 -22;j6 13 1 -10;a5 15 62 -14;a10 22 62 -24;a10 19 22 -25;a10 20 -19 -27;a12 23 -68 -28;g12 23 -123 -29;g11 12 -30 -37;g12 1 1 -37;j8 0 0 -21;a2 0 33 -11;a10 1 74 -32;g10 13 36 -29;g10 12 7 -22;j1 0 0 0;a11 2 119 -15;a11 1 73 -36;a11 -3 20 -33;a11 -1 -25 -36;a11 6 -79 -37;a11 6 -111 -32;g11 0 -162 -36;j5 0 3 -11;a5 0 67 -22;a12 -2 66 -36;a10 -3 17 -32;a12 -6 -29 -37;a11 -4 -87 -38;g12 -4 -39 -37;j8 1 12 -20;a4 1 49 -16;a10 5 68 -32;a10 8 29 -32;a11 5 -17 -35;a10 -7 -59 -33;a12 -18 -69 -33;g12 -32 38 -19;j0 5 -17 1;a11 -39 107 1;a12 -36 41 12;a10 -30 -7 9;a10 -32 -46 4;g10 -33 -91 3;g12 -37 -19 8;g11 -35 1 13;j5 -11 -2 5;a6 -19 63 8;a11 -33 66 14;a10 -30 18 13;a10 -31 -24 12;a12 -34 -74 12;g10 -30 -41 11;g11 -35 -5 10;j4 -6 2 2;a6 -26 77 8;a12 -36 62 10;a10 -30 10 9;a12 -35 -35 11;a10 -31 -76 10;j11 -31 -46 9;g1 -5 17 2;a10 -33 85 5;a11 -36 44 -1;a12 -37 -6 -5;a11 -37 -60 -5;g12 -37 -83 -5;j5 -11 3 -2;a7 -25 77 3;a10 -20 57 25;a11 -15 16 34;a10 -13 -29 29;a10 -15 -68 28;g11 -16 -54 28;g11 -18 2 33;g10 -8 0 30;j4 -1 0 6;a8 -3 88 32;a10 -3 48 31;a10 -6 9 32;g11 -5 -17 34;g11 4 -15 30;g11 6 3 37;g10 0 -3 33;j7 -1 -5 15;a5 -4 64 21;a10 -5 63 31;a12 -1 23 37;a11 2 -29 38;a12 2 -83 37;g10 0 -55 28;g11 -3 -10 35;g10 -6 4 31;g12 -9 -3 36;g10 -12 -6 29;g10 -14 -7 28;j10 -19 4 14;g2 -9 34 3;a10 -33 76 3;a11 -36 35 7;a11 -31 -10 7;a10 -31 -50 9;a11 -35 -108 12;g10 -31 -55 8;g10 -28 2 15;j4 -5 -2 5;a8 -20 85 22;a11 -22 54 30;a12 -19 1 32;a10 -15 -42 29;a12 -18 -96 33;g12 -23 3 29;g10 -24 1 23;g10 -28 -1 15;g10 -31 0 5;j1 0 0 0;a9 -34 91 2;a11 -36 49 1;a10 -31 3 3;a10 -32 -37 4;g10 -32 -76 4;g12 -37 -12 5;g10 -33 1 5;g12 -27 0 4",
 		},
 		{
-			title = "Break the Ice", rank = 1, speed = 20,
+			title = "Break the Ice", rank = 1, speed = 18,
 			anchors = "SecondaryGrass,-10.7,-2.96,0.65,20.75,0,15.99,R,2.2864,0;Part,3.6,-3.52,15.13,38.03,1.03,62.03,R,2.2864,0;ResetTp,-52.2,-7.01,-59.76,179.51,0.01,179.36,R,3.1416,0;SecondaryGrass,-70.43,-2.99,-105.69,22.14,0.03,22.95,R,-0.2443,0;Part,-55.37,-3.52,-89.78,33.01,1.01,18.01,R,0.7156,0;Part,4.98,-3.52,-98.81,23.29,1.02,48.02,R,-2.1468,0",
 			path = "g0 0 0 0;g12 -57 1 -27;g12 -44 0 -25;g11 -39 0 -25;g10 -35 0 -19;g10 -37 0 -19;g12 -43 0 -19;g11 -41 -1 -24;j4 -6 0 -4;a8 -30 89 -26;a12 -34 54 -32;a12 -34 0 -33;a11 -34 -53 -31;a12 -37 -106 -29;g10 -33 -21 -25;g10 -33 0 -23;j2 0 0 0;a9 -38 99 -26;a11 -34 43 -22;a10 -32 4 -23;a10 -32 -35 -24;a11 -38 -91 -29;g12 -38 -20 -29;g11 -33 0 -23;g11 -41 0 -17;g10 -38 0 -12;g10 -40 0 -16;g12 -38 0 -25;j4 -11 0 -7;a8 -27 75 -20;a10 -31 54 -25;a11 -37 14 -32;a12 -41 -41 -21;g11 -43 -102 -9;j2 0 0 0;a8 -36 70 -8;a9 -36 43 -7;a8 -36 14 -8;a9 -36 -14 -7;a8 -36 -43 -8;g22 -36 -70 -7;g10 -36 0 -20;g11 -39 0 -29;g12 -38 0 -30;g12 -37 0 -26;g10 -34 0 -22;g10 -35 0 -25;g11 -36 0 -27;g10 -32 0 -23;g12 -45 0 -14;j11 -39 0 -8;a1 -6 17 -1;a11 -46 92 -9;a10 -39 37 -8;a10 -25 -3 -6;a12 -6 -53 -5;g10 -30 -90 -11;g12 -42 0 -19;j7 -23 0 -12;a4 -18 48 -10;a10 -30 68 -27;a10 -25 28 -31;a12 -33 -17 -32;a10 -32 -56 -23;g12 -31 -71 -39;j5 -4 2 -18;a6 3 63 -25;a10 25 63 -30;a12 32 24 -33;a12 23 -32 -43;a11 11 -82 -24;g10 -4 -38 -22;j1 0 -1 0;a11 -12 102 -46;a12 -9 44 -44;a11 -11 -7 -46;a12 -8 -60 -46;g10 -2 -78 -40;g12 4 0 -46;g10 9 0 -39;g11 25 0 -39;g12 31 0 -37;g10 26 0 -31;j6 14 0 -14;a6 20 63 -18;a10 32 63 -24;a11 35 23 -31;a10 31 -22 -25;a12 39 -76 -25;g12 43 -51 -21;g11 44 0 -16;j9 32 0 -10;a1 8 21 -3;a12 46 88 -8;a12 45 35 1;a10 39 -11 8;a11 46 -62 9;g10 37 -35 13;g12 40 2 24;g10 32 0 24;g12 39 0 28;g11 40 0 24;g10 34 0 21;g12 39 -2 25;g10 33 1 24;g12 33 0 35;g10 25 0 31;g10 29 0 30;g11 35 0 31;g12 42 0 18;g10 40 0 2;g12 49 0 -2;g11 46 0 0;g10 40 0 1;j8 27 0 2;a2 13 34 2;a12 46 84 10;a12 46 31 5;a10 40 -16 -3;a10 39 -55 -6;g11 47 -115 -2;g12 45 0 -4;g12 45 0 -9;j10 39 0 -10;a1 6 17 -2;a12 47 92 -6;a10 39 37 3;a12 47 -7 7;a10 39 -49 4;g11 32 -41 16;g10 20 -12 19;j6 14 0 11;a4 3 76 9;a10 1 57 -1;a10 14 16 -19;a10 14 -22 -37;g10 12 -50 -39;g12 8 -19 -28",
 		},
@@ -11908,7 +12039,9 @@ do
 		},
 	}
 	local RECORDED_SPEED = 16
-	local PLAY_SPEED = 20
+	-- As fast as everybody walks. The slider in the Autoplay tab changes it.
+	local NORMAL_SPEED, MAX_PLAY_SPEED = 16, 20
+	local PLAY_SPEED = NORMAL_SPEED
 	local RECORDED_JUMP = math.sqrt(2 * 196.2 * 7.2)
 
 	local MIN_ANCHOR_SHARE = 0.55
@@ -11917,6 +12050,8 @@ do
 	local MAX_COPIES = 12
 	local LOOK_AHEAD = 1.2
 	local JUMP_REACH = 0.3
+	-- With a run-up rather this much late than early, or the jump gets longer than it was.
+	local LATE_JUMP = 0.2
 	-- How much earlier it jumps after missing the same jump.
 	local EARLIER = 0.3
 	local AIR_LEAD = 0.12
@@ -11944,8 +12079,17 @@ do
 	local AIR_EXTRA = 0
 	local SMALL_STEP = 8
 	local AIR_PUSH = 0
-	-- Only while a jump would miss its landing without it.
-	local RESCUE_SPEED = 5
+	-- Only while a jump would miss its landing without it. So little that nobody sees it.
+	local RESCUE_SPEED = 1
+	local AIR_BONUS = 1
+	-- A jump that would come up short stays in the air a moment longer. This much faster upwards in one jump at most,
+	-- and a bit more right at the edge, which looks like a small hop onto it.
+	local FLOAT_LIMIT, EDGE_LIMIT, FLOAT_TIME = 16, 34, 0.3
+	local EDGE_DISTANCE, EDGE_DEPTH = 3.5, 2.6
+	-- Back onto the run in one smooth move instead of from one frame to the next.
+	local SLIDE_SPEED, MIN_SLIDE, MAX_SLIDE = 26, 0.16, 0.55
+	-- From this share of the speed on it flies straight to the landing instead of like the recording.
+	local TIGHT, RUN_UP_SPEED = 0.88, 11
 	-- The game moved you back by this much: that was too fast for it.
 	local PULL_DISTANCE = 1.2
 	local PULL_LIMIT = 30
@@ -11961,6 +12105,10 @@ do
 	local delay_up, delay_down = 0.12, 1
 	local MAX_REPEATS = 3
 	local WALK_BACK_TIME = 6
+	-- Standing beside the run: this far it walks straight onto it, without a search for a way.
+	local JOIN_DISTANCE, JOIN_CLOSE, MAX_JOIN_LOOKS = 45, 2.5, 10
+	-- Free air above the middle of the body that a jump needs, and how long it walks out from under something for it.
+	local JUMP_ROOM, MAX_COVERED = 6.5, 1.2
 	local EDGE_ROOM = 0.4
 	local SCAN_STEP = 0.6
 	local SCAN_CELLS = 5
@@ -12226,7 +12374,11 @@ do
 	end
 
 	-- The recordings that belong to the map you are on, best first.
-	local function find_fits(): { Fit }
+	-- The search takes seconds on a phone, so it runs beside everything else.
+	local preparing: thread? = nil
+	local preparing_since = 0
+	local MAX_PREPARING = 8
+	local function find_fits(is_fresh: boolean?): { Fit }
 		local _, root = get_living_character()
 		if not root then
 			return {}
@@ -12234,8 +12386,19 @@ do
 		local live_map, live_name = get_challenge()
 		-- More of the map may have loaded since the last look.
 		local count = if live_map then #live_map:GetDescendants() else 0
-		if live_map and live_map == last_map and live_name == last_name and #last_fits > 0 and math.abs(count - last_count) <= last_count * 0.01
-			and (not last_probe or last_probe:IsDescendantOf(live_map)) and (not ready_at or (ready_at - root.Position).Magnitude < 12) then
+		local function is_known(): boolean
+			-- What was found stays right when more of the map loads. Only a fresh look wants to know better.
+			return live_map ~= nil and live_map == last_map and live_name == last_name and #last_fits > 0
+				and (if is_fresh then math.abs(count - last_count) <= last_count * 0.01 else count >= last_count * 0.75)
+				and (not last_probe or last_probe:IsDescendantOf(live_map)) and (not ready_at or (ready_at - root.Position).Magnitude < 12)
+		end
+		if is_known() then
+			return last_fits
+		end
+		while preparing and preparing ~= coroutine.running() and os.clock() - preparing_since < MAX_PREPARING do
+			task.wait()
+		end
+		if is_known() then
 			return last_fits
 		end
 		ready_at = nil
@@ -12245,14 +12408,42 @@ do
 		end
 		local sources = table.clone(RECORDINGS) :: { any }
 		table.move(own_runs, 1, #own_runs, #sources + 1, sources)
+		-- Which one has the name of this obby. The others are looked at after those.
+		local order: { number } = {}
+		local plain_name = live_name:lower():gsub("[^%a]", "")
+		local function has_name(source: any): boolean
+			local title = source.title:lower():gsub("[^%a]", "")
+			return #title > 3 and #plain_name > 3 and (title:find(plain_name, 1, true) ~= nil or plain_name:find(title, 1, true) ~= nil)
+		end
+		for number, source in sources do
+			if has_name(source) then
+				table.insert(order, number)
+			end
+		end
+		local named = #order
+		for number, source in sources do
+			if not has_name(source) then
+				table.insert(order, number)
+			end
+		end
 		local found: { { fit: Fit, score: number } } = {}
 		local map_scores: { [Instance]: number } = {}
 		local map_fits: { [Instance]: { { fit: Fit, score: number } } } = {}
 		slice = os.clock()
 		for _, map in get_near_maps() do
 			local index = index_parts(map)
-			for number, source in sources do
+			for place, number in order do
+				local source = sources[number]
 				breathe()
+				local best = map_fits[map] and map_fits[map][1]
+				if place == named + 1 and best and map == live_map and last_map ~= live_map then
+					-- Good enough to begin with, should it start before the rest is done.
+					for _, entry in map_fits[map] do
+						best = if entry.score > best.score then entry else best
+					end
+					last_map, last_name, last_fits, last_count = live_map, live_name, { best.fit }, count
+					last_probe = live_map:FindFirstChildWhichIsA("BasePart", true)
+				end
 				local fit = fit_recording(parse(source), index, root.Position)
 				local distance = if fit then (fit.offset - root.Position).Magnitude else 0
 				-- In the practice game only the map you stand on counts.
@@ -12302,17 +12493,30 @@ do
 			return
 		end
 		ready_tried = os.clock()
+		if preparing and os.clock() - preparing_since < MAX_PREPARING then
+			return
+		end
 		local map = get_challenge()
 		local count = if map then #map:GetDescendants() else 0
-		if map == ready_map and math.abs(count - ready_count) <= ready_count * 0.01 then
+		local _, own = get_living_character()
+		local has_moved = own ~= nil and ready_at ~= nil and (ready_at - own.Position).Magnitude > 10
+		if map == ready_map and math.abs(count - ready_count) <= ready_count * 0.01 and not has_moved then
 			return
 		end
 		ready_map, ready_count = map, count
-		local found, fits = pcall(find_fits)
-		local _, root = get_living_character()
-		if found and #fits > 0 and root then
-			ready_at = root.Position
-		end
+		preparing_since = os.clock()
+		task.spawn(function()
+			local mine = coroutine.running()
+			preparing = mine
+			local found, fits = pcall(find_fits, true)
+			local _, root = get_living_character()
+			if found and #fits > 0 and root then
+				ready_at = root.Position
+			end
+			if preparing == mine then
+				preparing = nil
+			end
+		end)
 	end
 
 	---- playing it
@@ -12393,6 +12597,29 @@ do
 		end
 	end
 
+	-- Back up in one smooth move, first up and then over the edge, like somebody who climbs up. Never from one frame to the next.
+	local function slide_to(root: BasePart, goal: Vector3, can_go_on: () -> boolean)
+		local from = root.Position
+		local distance = (goal - from).Magnitude
+		local seconds = math.max(math.min(distance / SLIDE_SPEED, MAX_SLIDE), distance / 60, MIN_SLIDE)
+		local rotation, began = root.CFrame.Rotation, os.clock()
+		local function ease(share: number): number
+			share = math.clamp(share, 0, 1)
+			return share * share * (3 - 2 * share)
+		end
+		while root.Parent and can_go_on() do
+			local share = (os.clock() - began) / seconds
+			local over = ease(share * 1.25 - 0.25)
+			local up = if goal.Y > from.Y then ease(share * 1.25) else over
+			root.CFrame = CFrame.new(from.X + (goal.X - from.X) * over, from.Y + (goal.Y - from.Y) * up, from.Z + (goal.Z - from.Z) * over) * rotation
+			root.AssemblyLinearVelocity = Vector3.zero
+			if share >= 1 then
+				break
+			end
+			task.wait()
+		end
+	end
+
 	-- For obbies without a recording: back to the last safe spot when there is nothing left below you.
 	local function watch_falls(is_active: () -> boolean): () -> ()
 		local is_on = true
@@ -12422,8 +12649,9 @@ do
 							catches = if (safe - caught_at).Magnitude < 3 then catches + 1 else 1
 							caught_at = safe
 							if catches <= MAX_CATCHES then
-								root.CFrame = CFrame.new(safe + Vector3.new(0, 0.3, 0)) * root.CFrame.Rotation
-								root.AssemblyLinearVelocity = Vector3.zero
+								slide_to(root, safe + Vector3.new(0, 0.3, 0), function()
+									return is_on and is_active()
+								end)
 								add_report(string.format("caught at %.1f,%.1f,%.1f", safe.X, safe.Y, safe.Z))
 							end
 						end
@@ -12851,6 +13079,13 @@ do
 			end
 			return nil, nil
 		end
+		-- Nothing right above, so a jump from there does not end at the next rock.
+		local function has_room(spot: Vector3): boolean
+			local character = LocalPlayer.Character
+			floor_params.FilterDescendantsInstances = if character then { character } else {}
+			local hit = Workspace:Raycast(spot, Vector3.new(0, JUMP_ROOM, 0), floor_params)
+			return hit == nil or get_holder(hit.Instance) ~= nil
+		end
 		-- The most solid place around a spot: a lot of floor around it, on the right height, not far away.
 		local function find_solid(spot: Vector3, height: number): Vector3?
 			local size = SCAN_CELLS * 2 + 1
@@ -13051,7 +13286,7 @@ do
 		if not root or not humanoid then
 			return false, "You are not in play right now"
 		end
-		local own_speed, written_speed = humanoid.WalkSpeed, humanoid.WalkSpeed
+		local own_speed, written_speed = if humanoid.WalkSpeed > 0 then humanoid.WalkSpeed else NORMAL_SPEED, humanoid.WalkSpeed
 		local own_jump = { UseJumpPower = humanoid.UseJumpPower, JumpPower = humanoid.JumpPower }
 		local jump_speed = if humanoid.UseJumpPower then humanoid.JumpPower else math.sqrt(2 * Workspace.Gravity * humanoid.JumpHeight)
 		local own_rotate = humanoid.AutoRotate
@@ -13096,10 +13331,12 @@ do
 			return ok, message
 		end
 
-		local play_speed = math.min(math.max(PLAY_SPEED, fit.recording.speed), top_speed)
-		-- A run made with more speed needs that speed for its jumps too.
+		local play_speed = math.min(math.max(PLAY_SPEED, fit.recording.speed) + AIR_BONUS, top_speed)
+		-- The same speed all the time on the ground.
+		local walk_speed = math.min(math.max(PLAY_SPEED, fit.recording.speed), top_speed)
 		local air_speed = math.min(math.max(fit.recording.speed, AIR_SPEED), play_speed)
 		local seen_position, seen_velocity = root.Position, Vector3.zero
+		local first_spot: Vector3?, played_at = root.Position, os.clock()
 		autoplay.on_status("Playing " .. fit.recording.title, if fit.recording.is_own then "Your own run" else "Walks and jumps like the recording")
 		local time: number? = nil
 		local falls = 0
@@ -13110,7 +13347,7 @@ do
 		local run_up: Vector3?, jump_line: Vector3? = nil, nil
 		local is_in_air, jumped_at, jumped_time = false, -math.huge, -1
 		local best_time, best_time_at = -1, os.clock()
-		local waited = 0
+		local waited, frame_time = 0, 1 / 60
 		-- Holding jump while coming down, to take off on touching the ground.
 		local is_holding = false
 		-- Told to jump, but not in the air yet.
@@ -13145,8 +13382,9 @@ do
 		end
 		-- Puts you on a place of the run and goes on from there.
 		local function put_at(goal: Vector3, goal_time: number)
-			root.CFrame = CFrame.new(goal + Vector3.new(0, 0.3, 0)) * root.CFrame.Rotation
-			root.AssemblyLinearVelocity = Vector3.zero
+			slide_to(root, goal + Vector3.new(0, 0.3, 0), function()
+				return humanoid.Health > 0 and is_active()
+			end)
 			seen_position, seen_velocity = root.Position, Vector3.zero
 			time, jumped_time = goal_time, goal_time - 0.001
 			is_in_air, is_taking_off, is_holding, is_extra_hop = false, false, false, false
@@ -13168,6 +13406,13 @@ do
 		local function has_floor(position: Vector3): boolean
 			ray_params.FilterDescendantsInstances = { root.Parent :: Instance }
 			return Workspace:Raycast(position, Vector3.new(0, -4.5, 0), ray_params) ~= nil
+		end
+		-- How far the floor is below you. Something lower next to an edge is not the floor you stand on.
+		local floor_gap = 3
+		local function get_gap(position: Vector3): number
+			ray_params.FilterDescendantsInstances = { root.Parent :: Instance }
+			local hit = Workspace:Raycast(position, Vector3.new(0, -7, 0), ray_params)
+			return if hit then position.Y - hit.Position.Y else math.huge
 		end
 		-- Where to jump from: in the recording that can be past the edge, so this steps back onto the floor.
 		local function get_take_off(jump: Point): Vector3
@@ -13217,6 +13462,23 @@ do
 				end
 				result = found or result
 			end
+			if not has_room(result) and has_room(jump.position) then
+				-- Under the next rock, although the run jumped beside it: the closest floor to that place with nothing above.
+				local open_spot: Vector3?, open_distance = nil, math.huge
+				for x = -4, 4 do
+					for z = -4, 4 do
+						local spot = jump.position + Vector3.new(x, 0, z) * 0.5
+						local distance = get_flat(spot - jump.position)
+						if distance < open_distance then
+							local _, floor = find_floor(spot + Vector3.new(0, 1.5, 0))
+							if floor and math.abs(floor.Y - height) < 2.5 and has_room(Vector3.new(spot.X, floor.Y + 3, spot.Z)) then
+								open_spot, open_distance = Vector3.new(spot.X, floor.Y + 3, spot.Z), distance
+							end
+						end
+					end
+				end
+				result = open_spot or jump.position
+			end
 			take_offs[jump] = result
 			return result
 		end
@@ -13224,8 +13486,11 @@ do
 		local air_command: Vector3?, air_velocity = nil, Vector3.zero
 		-- Moves at that speed, and corrects early for the momentum you still have.
 		local rescue = 0
+		-- How much longer this jump was kept in the air so far.
+		local float_used, float_jump = 0, -1
+		local is_run_up = false
 		local function steer(wanted: Vector3, extra: number?)
-			local limit = play_speed + (if extra then AIR_PUSH + rescue else 0)
+			local limit = if extra then play_speed + AIR_PUSH + rescue elseif is_run_up then play_speed else walk_speed
 			local velocity = root.AssemblyLinearVelocity
 			local flat = Vector3.new(velocity.X, 0, velocity.Z)
 			wanted = Vector3.new(wanted.X, 0, wanted.Z)
@@ -13332,6 +13597,100 @@ do
 			end
 			return false
 		end
+		-- Straight onto the run over flat floor. Returns the time of the run it is at then, nil when something is in the way.
+		local first_leave = finish.time
+		for _, point in points do
+			if point.kind ~= "g" then
+				first_leave = point.time
+				break
+			end
+		end
+		local join_params = RaycastParams.new()
+		join_params.FilterType = Enum.RaycastFilterType.Exclude
+		join_params.RespectCanCollide = true
+		local function join_run(before: number): number?
+			-- Everybody stands together at the start, so players do not count as walls or floor.
+			local people: { Instance } = { root.Parent :: Instance }
+			for _, player in Players:GetPlayers() do
+				table.insert(people, (player :: any).Character)
+			end
+			local bots = Workspace:FindFirstChild("NPCs")
+			if bots then
+				table.insert(people, bots)
+			end
+			join_params.FilterDescendantsInstances = people
+			local from = root.Position
+			local function is_open(goal: Vector3): boolean
+				local way = goal - from
+				local length = get_flat(way)
+				if length < 0.1 then
+					return true
+				end
+				local flat = Vector3.new(way.X, 0, way.Z)
+				local side = Vector3.new(-flat.Z, 0, flat.X) / length
+				for _, start in { from + side, from - side, from + Vector3.new(0, -1.3, 0) } do
+					if Workspace:Raycast(start, flat, join_params) then
+						return false
+					end
+				end
+				for step = 1, math.ceil(length / 1.5) do
+					local spot = from + way * math.min(step * 1.5 / length, 1)
+					local hit = Workspace:Raycast(spot, Vector3.new(0, -5, 0), join_params)
+					if not hit or is_reset_brick(hit.Instance) or math.abs(spot.Y - 3 - hit.Position.Y) > 1.6 then
+						return false
+					end
+				end
+				return true
+			end
+			local spots: { { point: Point, cost: number } } = {}
+			for _, point in points do
+				local offset = point.position - from
+				if point.kind == "g" and point.time <= before and math.abs(offset.Y) < 2 and get_flat(offset) < JOIN_DISTANCE then
+					-- Where on the run it is furthest ahead, the walk there counted.
+					table.insert(spots, { point = point, cost = get_flat(offset) / walk_speed - point.time })
+				end
+			end
+			table.sort(spots, function(a, b)
+				return a.cost < b.cost
+			end)
+			local goal: Point? = nil
+			local looks, last_time = 0, math.huge
+			for _, spot in spots do
+				if math.abs(spot.point.time - last_time) > 0.25 then
+					looks, last_time = looks + 1, spot.point.time
+					if looks > MAX_JOIN_LOOKS then
+						break
+					elseif is_open(spot.point.position) then
+						goal = spot.point
+						break
+					end
+				end
+			end
+			if not goal then
+				return nil
+			end
+			add_report(string.format("%.1f studs beside the run, straight onto it at %.1f s", get_flat(goal.position - from), goal.time))
+			local closest, closest_at = math.huge, os.clock()
+			while is_active() and root.Parent and humanoid.Health > 0 and not root.Anchored do
+				local offset = goal.position - root.Position
+				local distance = get_flat(offset)
+				if distance < JOIN_CLOSE and math.abs(offset.Y) < 2.5 then
+					return goal.time
+				elseif distance < closest - 0.3 then
+					closest, closest_at = distance, os.clock()
+				elseif os.clock() - closest_at > 0.8 or offset.Y > 4 then
+					return nil
+				elseif os.clock() - closest_at > 0.35 then
+					press_jump(humanoid)
+				end
+				set_speed(walk_speed)
+				humanoid:MoveTo(root.Position + Vector3.new(offset.X, 0, offset.Z).Unit * 4)
+				task.wait()
+			end
+			return nil
+		end
+		-- Since when it is under something at a jump, and for which one.
+		local covered_jump, covered_since = -1, 0
 		while true do
 			if not is_active() then
 				return finish_run(false, "Stopped")
@@ -13364,17 +13723,25 @@ do
 			end
 			humanoid.AutoRotate = true
 			local position = root.Position
+			if first_spot and (position - first_spot).Magnitude > 0.7 then
+				add_report(string.format("first step after %.2f s", os.clock() - played_at))
+				first_spot = nil
+			end
 			local moved = position - seen_position
 			if get_flat(seen_velocity) > 5 and get_flat(moved) > PULL_DISTANCE and get_flat(moved) < PULL_LIMIT and math.abs(moved.Y) < 5 and moved.X * seen_velocity.X + moved.Z * seen_velocity.Z < 0 then
 				-- The game put you back. Slower from now on, and on from where you are.
 				if play_speed > RECORDED_SPEED then
 					top_speed = if play_speed > PULLED_SPEED then PULLED_SPEED else RECORDED_SPEED
-					play_speed, air_speed = top_speed, top_speed
+					play_speed, air_speed, walk_speed = top_speed, top_speed, math.min(walk_speed, top_speed)
 				end
 				add_report(string.format("the game moved you back %.1f studs, now at speed %.0f", get_flat(moved), play_speed))
 				time = nil
 			end
 			seen_position, seen_velocity = position, root.AssemblyLinearVelocity
+			if waited > 0 then
+				-- The usual time between two looks, a slow one counts at once.
+				frame_time = math.clamp(math.max(frame_time * 0.8 + waited * 0.2, waited * 0.7), 1 / 240, 0.08)
+			end
 			local is_climbing = humanoid:GetState() == Enum.HumanoidStateType.Climbing
 			-- On an edge Roblox can say there is no floor although you stand there.
 			if math.abs(position.Y - still_height) > 0.05 then
@@ -13517,6 +13884,13 @@ do
 				end
 				time = rejoin(position, rejoin_before)
 				if not time then
+					time = join_run(if lost_time > 0 then math.min(lost_time, rejoin_before) else math.max(first_leave - 0.4, 0))
+					if time then
+						seen_position, seen_velocity = root.Position, Vector3.zero
+						hang_position, hang_since = root.Position, os.clock()
+					end
+				end
+				if not time then
 					set_speed(play_speed)
 					autoplay.on_status("Playing " .. fit.recording.title, "Going back to the start")
 					if not go_back(position, math.min(lost_time, rejoin_before)) then
@@ -13564,7 +13938,7 @@ do
 				climbed_at = os.clock()
 			end
 			if is_taking_off then
-				if rise > (if os.clock() - climbed_at < 0.25 then 27 else 12) then
+				if rise > (if os.clock() - climbed_at < 0.25 then 27 else 12) and (root.AssemblyLinearVelocity.Y > 15 or not has_floor(position)) then
 					is_taking_off = false
 					took_off_at, took_off_height = os.clock(), position.Y
 					start_delay = start_delay * 0.6 + math.clamp(os.clock() - jumped_at, 0, MAX_START_DELAY) * 0.4
@@ -13729,17 +14103,24 @@ do
 				local offset = target - position
 				-- Too fast to stop at the edge otherwise.
 				local is_close = take_off_spot ~= nil and get_flat(take_off_spot - position) < 3
+				is_run_up = is_close
 				local is_slow = jump ~= nil and (misses[get_index(jump.time)] or 0) >= 2
-				set_speed(if is_close then air_speed else play_speed)
+				set_speed(walk_speed)
 				-- The recording left the edge a moment before it jumped, so this jumps at the edge.
-				local is_edge = false
-				if jump and limit - now < 0.2 and get_flat(jump.position - position) < 2.4 then
-					if has_floor(position) then
+				local is_edge, is_coming = false, false
+				if jump and limit - now < 0.35 and get_flat(jump.position - position) < 4.5 then
+					local gap = get_gap(position)
+					if gap < 4.5 and gap < floor_gap + 0.5 then
 						floor_seen_at = os.clock()
+						floor_gap = math.min(gap, 4)
+					elseif gap < 4.5 and rise > -1 and os.clock() - floor_seen_at > 0.15 then
+						floor_gap = gap
 					end
 					local ahead = jump.position - position
-					local step = if get_flat(ahead) > 0.05 then Vector3.new(ahead.X, 0, ahead.Z).Unit * (humanoid.WalkSpeed * 0.04) else Vector3.zero
-					is_edge = os.clock() - floor_seen_at < 0.1 and os.clock() - best_time_at < HOP_TIME and not has_floor(position + step)
+					local step = if get_flat(ahead) > 0.05 then Vector3.new(ahead.X, 0, ahead.Z).Unit * (humanoid.WalkSpeed * math.clamp(frame_time, 0.04, 0.08)) else Vector3.zero
+					is_edge = os.clock() - floor_seen_at < 0.1 and os.clock() - best_time_at < HOP_TIME and get_gap(position + step) > floor_gap + 0.9
+						-- Nothing at all in front of you: better a bit too early than walking off.
+						and (get_gap(position + step) == math.huge or (limit - now < 0.2 and get_flat(ahead) < 2.4))
 				end
 				if jump and (now >= limit or is_edge) then
 					local before = get_spot(limit - 0.1)
@@ -13751,7 +14132,34 @@ do
 					local is_past = get_flat(along) > 0.1 and offset.X * along.X + offset.Z * along.Z <= 0 and get_flat(offset) < 1.5
 					-- The second try starts from the exact spot.
 					local is_retry = os.clock() - best_time_at > HOP_TIME
-					if is_edge or get_flat(offset) < (if is_retry then 0.2 else JUMP_REACH + early + lead + play_speed * math.min(waited, 0.05)) or (is_past and not is_retry) then
+					-- With a good run-up it jumps right at the spot, or the jump gets longer than it was.
+					local pace = root.AssemblyLinearVelocity
+					local comes = get_flat(offset) > 0.05 and (pace.X * offset.X + pace.Z * offset.Z) / get_flat(offset) > RUN_UP_SPEED
+					local frame = play_speed * math.min(waited, 0.05)
+					-- How far it gets until the next look. On a slow phone that is more than a stud, so it jumps now when now is
+					-- closer to the spot than the next look would be.
+					is_coming = comes and early == 0
+					local reach = if is_coming then math.max(lead + get_flat(pace) * frame_time * 0.5 - LATE_JUMP, 0.25) else JUMP_REACH + early + lead + frame
+					local is_covered = false
+					if get_flat(offset) > 0.35 and not has_room(position) and has_room(target) then
+						if covered_jump ~= limit then
+							covered_jump, covered_since = limit, os.clock()
+							add_report(string.format("under something at the jump at %.1f s, first out from there", limit))
+						end
+						is_covered = os.clock() - covered_since < MAX_COVERED
+					end
+					if is_covered then
+						-- A jump here ends at the rock above. Slowly back to the free place, even when that is behind you.
+						local way = Vector3.new(offset.X, 0, offset.Z).Unit
+						set_speed(math.clamp(get_flat(offset) * 10, 5, RECORDED_SPEED))
+						heading = way
+						humanoid:MoveTo(position + way * 4)
+						best_time_at = os.clock()
+						time = now
+						waited = task.wait()
+						continue
+					end
+					if is_edge or get_flat(offset) < (if is_retry then 0.2 else reach) or (is_past and not is_retry) then
 						press_jump(humanoid)
 						jumped_at, jumped_time = os.clock(), limit
 						is_in_air, is_taking_off, landed = true, true, -1
@@ -13760,6 +14168,11 @@ do
 							-- The speed this jump needs, so it does not stop on the spot first.
 							local flight_time = math.max(points[next_flight.landing].time - limit, 0.2)
 							run_up = Vector3.new(along.X, 0, along.Z).Unit * math.min(get_flat(along) / flight_time, play_speed)
+							local bow = get_spot(limit + 0.1) - get_spot(limit + 0.01)
+							if bow.X * along.X + bow.Z * along.Z < -0.2 then
+								-- The run first goes away from the wall and comes back higher up, so this does too.
+								run_up = nil
+							end
 						end
 						now = limit - JUMP_DELAY
 						offset = get_spot(now + AIR_LEAD) - position
@@ -13781,8 +14194,9 @@ do
 					-- Past the target, or you would stop at every point.
 					local is_waiting = jump ~= nil and now >= limit or now >= last_time
 					-- Slowly onto the exact spot, or it runs back and forth over it.
-					local speed = if is_waiting and get_flat(offset) < 0.8 then math.clamp(get_flat(offset) * 10, 3, air_speed)
-						elseif is_close then (if is_slow then RECORDED_SPEED else air_speed) else play_speed
+					-- With a run-up it keeps its speed: braking for one frame makes the jump too short, and it shows.
+					local speed = if is_waiting and not is_coming and get_flat(offset) < 0.8 then math.clamp(get_flat(offset) * 10, 3, air_speed)
+						elseif is_close and is_slow then math.min(RECORDED_SPEED, walk_speed) else walk_speed
 					steer(Vector3.new(offset.X, 0, offset.Z).Unit * speed)
 				end
 			else
@@ -13860,6 +14274,7 @@ do
 				end
 				local distance = get_flat(offset)
 				rescue = 0
+				local straight: Vector3? = nil
 				if landing and not is_taking_off and top_speed == math.huge and points[landing].kind ~= "c" then
 					-- How long until you are down there, and how fast you have to be for it.
 					local fall = position.Y - points[landing].position.Y
@@ -13867,8 +14282,36 @@ do
 					local inside = up * up + 2 * Workspace.Gravity * fall
 					local seconds = if inside > 0 then (up + math.sqrt(inside)) / Workspace.Gravity else 0
 					local missing = math.min(get_flat(points[landing].position - position), get_flat(get_landing_spot(landing) - position)) - 0.3
+					if seconds > 0.08 and missing / seconds > play_speed * TIGHT then
+						local to, raw = get_landing_spot(landing) - position, points[landing].position - position
+						to = if get_flat(raw) < get_flat(to) then raw else to
+						straight = Vector3.new(to.X, 0, to.Z).Unit
+					end
 					if seconds > 0.08 and missing / seconds > play_speed * 0.97 then
 						rescue = math.clamp(missing / seconds * 1.12 - play_speed, 0, RESCUE_SPEED)
+					end
+					if float_jump ~= jumped_time then
+						float_used, float_jump = 0, jumped_time
+					end
+					local needed = (missing + 0.35) / (play_speed * 0.95)
+					local is_edge = missing < EDGE_DISTANCE and fall < 1.5 and fall > -EDGE_DEPTH
+					local to_landing = points[landing].position - position
+					local pace = root.AssemblyLinearVelocity
+					local is_short = missing > 0.5 and up < 25 and os.clock() - jumped_at > 0.15 and now < points[landing].time + 0.03 and missing - math.max(seconds, 0) * play_speed > 0.45
+						and to_landing.X * pace.X + to_landing.Z * pace.Z > 0 and (needed < seconds + FLOAT_TIME or is_edge)
+					if is_short then
+						-- The platform often begins before the recorded landing. Only when nothing is there it needs help.
+						local way = Vector3.new(to_landing.X, 0, to_landing.Z).Unit
+						local comes_down = position + way * (play_speed * 0.97 * math.max(seconds, 0))
+						is_short = get_gap(position) > floor_gap + 0.4 and find_floor(Vector3.new(comes_down.X, points[landing].position.Y, comes_down.Z)) == nil
+					end
+					if is_short then
+						local wanted_up = Workspace.Gravity * needed / 2 - fall / needed
+						local push = math.clamp(wanted_up - up, 0, math.max((if is_edge then EDGE_LIMIT else FLOAT_LIMIT) - float_used, 0))
+						if push > 0.2 then
+							float_used += push
+							root.AssemblyLinearVelocity += Vector3.new(0, push, 0)
+						end
 					end
 				end
 				if is_taking_off and run_up and jump_line then
@@ -13888,7 +14331,7 @@ do
 					local wanted = run + away / math.clamp(seconds_left * SPREAD, AIR_LEAD, MAX_SPREAD)
 					wanted = Vector3.new(wanted.X, 0, wanted.Z)
 					local limit_now = play_speed + rescue
-					steer(if wanted.Magnitude > limit_now then wanted.Unit * limit_now else wanted, AIR_EXTRA)
+					steer(if straight then straight * limit_now elseif wanted.Magnitude > limit_now then wanted.Unit * limit_now else wanted, AIR_EXTRA)
 				else
 					steer(if distance > 0.05
 						then Vector3.new(offset.X, 0, offset.Z).Unit * math.clamp(distance / math.max(ahead - now, 0.05), 0, play_speed + rescue + (if top_speed == math.huge then AIR_EXTRA else 0))
@@ -13902,26 +14345,158 @@ do
 
 	local NO_RECORDING = "No recording for this obby"
 
-	-- Nobody has recorded this one yet: over the platforms if there is a way, or else through the air.
+	-- The cliff itself never moves, only the finish in the water does. So the way up is always at the same place.
+	local CLIFF_WAY: { Vector3 } = {}
+	for x, y, z in ("505.7,15.6,-27.8;506.1,15.7,-24.1;506.7,15.8,-20.4;507.1,16.0,-16.8;509.0,16.9,-3.9;510.1,18.8,5.5;510.0,23.9,13.3;510.3,32.0,19.0;509.8,40.4,24.0;512.5,48.7,28.4;514.6,57.4,33.1;513.0,65.8,38.3;511.2,74.4,43.6;509.8,82.9,49.5;512.1,91.6,55.7;514.5,100.5,62.1;516.3,109.3,68.6;518.1,118.2,75.1;519.9,127.0,81.5;520.9,135.7,87.8;521.7,143.1,93.0;522.3,150.5,98.5;523.1,157.2,105.4;523.9,163.8,111.7;524.8,170.7,118.1;525.7,177.4,125.0;527.3,185.1,132.4;529.3,191.9,141.3;530.1,198.3,151.4;533.2,204.7,161.1;536.4,208.0,170.5;538.7,210.3,179.7;541.4,211.1,189.2"):gmatch("([^,;]+),([^,;]+),([^,;]+)") do
+		table.insert(CLIFF_WAY, Vector3.new(tonumber(x) :: number, tonumber(y) :: number, tonumber(z) :: number))
+	end
+	local CLIFF_JOIN, CLIFF_LOST, CLIFF_AHEAD = 60, 16, 4
+	local CLIFF_STUCK_TIME, MAX_CLIFF_STUCK, MAX_CLIFF_TIME = 1.2, 12, 60
+
+	-- The place of the way that is closest to you. Height counts, or it would pick the top from below.
+	local function get_cliff_index(position: Vector3): (number, number)
+		local best, best_distance = 1, math.huge
+		for index, spot in CLIFF_WAY do
+			local distance = (spot - position).Magnitude
+			if distance < best_distance then
+				best, best_distance = index, distance
+			end
+		end
+		return best, best_distance
+	end
+
+	-- Is the cliff there and you at the foot of it? Looks at the ground around the closest places of the way.
+	local function can_climb_cliff(): boolean
+		local character, root = get_living_character()
+		if not character or not root then
+			return false
+		end
+		local nearest, distance = get_cliff_index(root.Position)
+		if distance > CLIFF_JOIN then
+			return false
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { character }
+		params.RespectCanCollide = true
+		local fitting, looked = 0, 0
+		for index = nearest, math.min(nearest + 5, #CLIFF_WAY) do
+			local hit = Workspace:Raycast(CLIFF_WAY[index] + Vector3.new(0, 5, 0), Vector3.new(0, -16, 0), params)
+			looked += 1
+			fitting += if hit and math.abs(hit.Position.Y + 3 - CLIFF_WAY[index].Y) < 4 then 1 else 0
+		end
+		return fitting >= math.max(looked - 2, 1)
+	end
+
+	local function climb_cliff(speed: number, is_active: () -> boolean): (boolean, string)
+		local _, first_root = get_living_character()
+		if not first_root then
+			return false, "You are not in play right now"
+		end
+		local next_index = get_cliff_index(first_root.Position)
+		local ends = os.clock() + MAX_CLIFF_TIME
+		local best, best_at, stuck, side = math.huge, os.clock(), 0, 1
+		local around_until, around = 0, Vector3.zero
+		while is_active() do
+			local _, root = get_living_character()
+			local humanoid = get_humanoid()
+			if not root or not humanoid then
+				return false, "You died"
+			elseif os.clock() > ends then
+				return false, "The way up takes too long"
+			end
+			local position = root.Position
+			-- Slid down or pushed off: on from the closest place.
+			if (CLIFF_WAY[next_index] - position).Magnitude > CLIFF_LOST + CLIFF_AHEAD * 2 then
+				local index, distance = get_cliff_index(position)
+				if distance > CLIFF_JOIN then
+					return false, "Too far away from the way up"
+				end
+				if index ~= next_index then
+					next_index, best, best_at = index, math.huge, os.clock()
+				end
+			end
+			local goal = CLIFF_WAY[next_index]
+			local offset = Vector3.new(goal.X - position.X, 0, goal.Z - position.Z)
+			while next_index < #CLIFF_WAY and offset.Magnitude < CLIFF_AHEAD and position.Y > goal.Y - 6 do
+				next_index += 1
+				goal = CLIFF_WAY[next_index]
+				offset = Vector3.new(goal.X - position.X, 0, goal.Z - position.Z)
+				best, best_at = math.huge, os.clock()
+			end
+			if next_index == #CLIFF_WAY and offset.Magnitude < CLIFF_AHEAD and position.Y > goal.Y - 4 then
+				return true, "You are on top"
+			end
+			local distance = offset.Magnitude
+			if distance < best - 0.4 then
+				best, best_at = distance, os.clock()
+			elseif os.clock() - best_at > CLIFF_STUCK_TIME then
+				-- A tree or somebody in the way: around it, once left and once right.
+				stuck += 1
+				best, best_at = math.huge, os.clock()
+				if stuck > MAX_CLIFF_STUCK then
+					return false, "Something is in the way"
+				elseif stuck % 4 == 0 and autoplay.catch then
+					slide_to(root, goal + Vector3.new(0, 1.5, 0), is_active)
+					add_report(string.format("stuck on the cliff at place %d, put a bit further", next_index))
+				else
+					side = -side
+					local way = if distance > 0.1 then offset.Unit else Vector3.zAxis
+					around, around_until = Vector3.new(way.Z, 0, -way.X) * side, os.clock() + 0.5
+				end
+			end
+			local way = if distance > 0.1 then offset.Unit else Vector3.zero
+			if os.clock() < around_until then
+				way = (way * 0.4 + around).Unit
+			end
+			humanoid.WalkSpeed = speed
+			humanoid:MoveTo(position + way * 6)
+			-- Too steep to walk, so it hops up like you did.
+			local is_steep = goal.Y - position.Y > math.max(distance, 1) * 0.35
+			if humanoid.FloorMaterial ~= Enum.Material.Air and (is_steep or os.clock() < around_until) then
+				press_jump(humanoid)
+			end
+			task.wait()
+		end
+		return false, "Stopped"
+	end
+
+	-- Without the way up: over the platforms if there is a way, or else through the air.
 	local CLIFF_WALK_TIME = 30
+	local function get_living_root(): Vector3?
+		local _, root = get_living_character()
+		return if root then root.Position else nil
+	end
+
 	local function play_cliff(is_active: () -> boolean): (boolean, string)
 		local humanoid = get_humanoid()
 		if not humanoid then
 			return false, "You are not in play right now"
 		end
 		local own_speed = humanoid.WalkSpeed
+		-- Everybody walks at 17 in this one, so it does not go slower than that.
+		local cliff_speed = math.max(PLAY_SPEED, math.min(own_speed, 18))
 		movement.is_held, autoplay.is_playing = true, true
 		farm.max_drop = 300
-		humanoid.WalkSpeed = PLAY_SPEED
+		humanoid.WalkSpeed = cliff_speed
 		local ends = os.clock() + CLIFF_WALK_TIME
 		local function can_go_on(): boolean
 			return is_active() and os.clock() < ends
 		end
 		local release = hold_dangers()
 		local fine, ok, message = true, false, ""
+		if farm.get_height_over_finish() <= 40 or select(2, get_cliff_index((get_living_root() or CLIFF_WAY[1]) :: Vector3)) < CLIFF_LOST then
+			local known, can_climb = pcall(can_climb_cliff)
+			if known and can_climb then
+				autoplay.on_status("Playing Cliff Diving", "Up the cliff like your recording")
+				local climbed, climb_ok, climb_message = pcall(climb_cliff, cliff_speed, is_active)
+				add_report("cliff diving, the way up: " .. tostring(if climbed then climb_message else climb_ok))
+				ends = os.clock() + CLIFF_WALK_TIME
+			end
+		end
 		if farm.get_height_over_finish() > 40 then
 			autoplay.on_status("Playing Cliff Diving", "Runs to the edge and dives onto the finish")
-			fine, ok, message = pcall(farm.dive_to_finish, PLAY_SPEED, can_go_on)
+			fine, ok, message = pcall(farm.dive_to_finish, cliff_speed, can_go_on)
 			ok = fine and ok
 			add_report("cliff diving by jumping: " .. tostring(if fine then message else ok))
 		else
@@ -14119,6 +14694,24 @@ do
 	end
 
 	local AUTOPLAY_FILE = "AliTRDAutoplay.txt"
+	local SPEED_FILE = "AliTRDSpeed.txt"
+
+	function autoplay.get_speed(): number
+		return PLAY_SPEED
+	end
+
+	function autoplay.set_speed(speed: number)
+		PLAY_SPEED = math.clamp(math.round(speed), NORMAL_SPEED, MAX_PLAY_SPEED)
+		if writefile then
+			pcall(writefile, SPEED_FILE, tostring(PLAY_SPEED))
+		end
+	end
+
+	pcall(function()
+		if readfile and isfile and isfile(SPEED_FILE) then
+			PLAY_SPEED = math.clamp(math.round(tonumber(readfile(SPEED_FILE)) or NORMAL_SPEED), NORMAL_SPEED, MAX_PLAY_SPEED)
+		end
+	end)
 
 	function autoplay.was_on(): boolean
 		local ok, text = pcall(function()
@@ -14209,7 +14802,7 @@ do
 						if rounds == 1 then
 							local sign, waited = farm.get_start_sign()
 							if sign ~= "" then
-								add_report(string.format("%s starts: %s, %.1f s after the host", name, sign, waited))
+								add_report(string.format("%s starts: %s, %.1f s after the host | %s", name, sign, waited, farm.get_start_log()))
 							end
 						end
 						-- An error must not end it for good.
@@ -14263,7 +14856,7 @@ do
 				elseif os.clock() - ended_at > 3 then
 					autoplay.on_status("Waiting", "Done with " .. name .. ". The next round goes by itself")
 				end
-				task.wait(0.03)
+				task.wait()
 			end
 			end
 			-- An error while waiting must not turn it off without you knowing.
@@ -14280,6 +14873,15 @@ do
 
 	-- One run on the map you stand on, also in the practice game.
 	function autoplay.play_once()
+		if autoplay.is_waiting then
+			-- Pressed again while it waits: never mind.
+			autoplay.is_waiting = false
+			if not autoplay.enabled then
+				autoplay.run_id += 1
+				autoplay.on_status("Off", "Turn it on and it plays the obbies for you")
+			end
+			return
+		end
 		if autoplay.enabled then
 			if autoplay.is_playing then
 				return
@@ -14291,10 +14893,36 @@ do
 		autoplay.run_id += 1
 		local run_id = autoplay.run_id
 		task.spawn(function()
-			autoplay.on_status("Looking at the map", "Takes a moment")
-			local done, ok, message = pcall(autoplay.play, function()
+			local function is_mine(): boolean
 				return autoplay.run_id == run_id
-			end)
+			end
+			-- Before the start it only gets ready, or everybody sees you run while they still have to stand.
+			local done, ok, message = false, false, "Stopped" :: any
+			local is_wanted = false
+			repeat
+				autoplay.is_waiting = true
+				while is_mine() and autoplay.is_waiting and get_challenge() and not farm.is_on() and not farm.can_move() do
+					autoplay.on_status("Waiting for the start", "It goes by itself when the challenge starts")
+					autoplay.get_ready()
+					task.wait()
+				end
+				is_wanted = autoplay.is_waiting
+				autoplay.is_waiting = false
+				local was_too_early = false
+				if is_mine() and is_wanted then
+					autoplay.on_status("Looking at the map", "Takes a moment")
+					done, ok, message = pcall(autoplay.play, function()
+						was_too_early = was_too_early or farm.is_explaining()
+						return is_mine() and not was_too_early
+					end)
+				end
+			until not was_too_early or not is_mine()
+			if not is_wanted then
+				if autoplay.enabled and is_mine() then
+					autoplay.set(true)
+				end
+				return
+			end
 			if not done then
 				movement.is_held, autoplay.is_playing = false, false
 			end
@@ -14666,7 +15294,7 @@ do
 	end
 
 	function autoplay.get_titles(): string
-		local titles = {}
+		local titles = { "Cliff Diving" }
 		for _, source in RECORDINGS do
 			if not table.find(titles, source.title) then
 				table.insert(titles, source.title)
@@ -17506,6 +18134,7 @@ end
 
 -- Roblox does not show scripts who other players have added, so this goes by what they do: vote together.
 local teamers = {}
+task.defer(function() naming.Teamers = teamers end)
 
 do
 	local MIN_TOGETHER = 2
@@ -19562,9 +20191,10 @@ end
 
 -- Few tabs, each with one subject, so it stays easy on a phone.
 local tabs: { [string]: any } = {}
-for _, name in { "Autoplay", "Challenges", "Auto Farm", "Votes", "Emotes", "Fun", "Extras" } do
+for _, name in { "Challenges", "Emotes", "Fun", "Auto Farm", "Votes", "Extras" } do
 	tabs[name] = Window:CreateTab(name)
 end
+tabs.Autoplay = tabs.Challenges
 local function names_of(list: { string }): { [string]: boolean }
 	local set = {}
 	for _, name in list do
@@ -19599,6 +20229,13 @@ do
 		Callback = function(enabled: boolean)
 			autoplay.catch = enabled
 		end,
+	})
+	AutoplayTab:CreateSlider({
+		Name = "Autoplay Speed",
+		Range = { 16, 20 },
+		Increment = 1,
+		CurrentValue = autoplay.get_speed(),
+		Callback = autoplay.set_speed,
 	})
 	AutoplayTab:CreateButton({
 		Name = "Play This Obby Now",
@@ -20576,7 +21213,7 @@ do
 	farm.on_status = add_status("Not playing", "Shows what it does in the round")
 	farm.on_notice = notify
 
-	local resume = round_farm.get_resume()
+	local resume = nil -- the farm tab is gone, so nothing resumes
 	if resume then
 		wait_slider:Set(round_farm.give_up_after)
 		-- After the rest of the menu is there.
@@ -20611,7 +21248,7 @@ end)
 end)()
 
 -- line icons replace the emoji placeholders
-do
+;(function()
 	-- drawn on a 24x24 grid: l = line strips, c = circles {x, y, radius, filled}
 	local ICONS = {
 		["🏆"] = { l = { { 7,4, 17,4, 17,9, 15,13, 12,14, 9,13, 7,9, 7,4 }, { 7,6, 3,6, 4,10, 8,11 }, { 17,6, 21,6, 20,10, 16,11 }, { 12,14, 12,19 }, { 8,20, 16,20 } } },
@@ -20635,10 +21272,11 @@ do
 	}
 
 	local function drawIcon(parent, icon, x, y, size)
-		local holder = box(parent, x, y, size, size, COLORS.Pink)
+		local holder = box(parent, x, y, size * 4, size * 4, COLORS.Pink)
 		holder.BackgroundTransparency = 1
-		local unit = size / 24
-		local thickness = math.max(1.5, 2 * unit)
+		create("UIScale", { Scale = 0.25 }, holder)
+		local unit = size * 4 / 24
+		local thickness = math.max(6, 2 * unit)
 
 		for _, strip in icon.l do
 			for i = 1, #strip - 3, 2 do
@@ -20697,7 +21335,7 @@ do
 			break
 		end
 	end
-end
+end)()
 
 task.spawn(function()
 	local referenceSet, referenceCount
